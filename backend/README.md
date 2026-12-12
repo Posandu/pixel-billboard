@@ -36,11 +36,10 @@ On start the backend checks `ARC_PRIVATE_KEY` really is the contract's owner and
 
 ## Local (no Sui, no Arc)
 
-`STORAGE=local` keeps blobs on disk and serves them at `/mock-walrus`. Point it at anvil:
+`STORAGE=local` keeps blobs on disk and serves them at `/mock-walrus`. With `scripts/local-chain.sh` running:
 
 ```sh
-anvil --block-time 1
-(cd ../contract && forge script script/DeployLocal.s.sol --rpc-url local --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266)
+bun run dev:local               # anvil contract + owner key, data in data/local; your .env is not used
 bun run e2e:local               # starts the real server and checks: upload, bid, store, attach, read back,
                                 # WebSocket pings, bid-before-upload, same drawing reuses its blob
 ```
@@ -48,6 +47,7 @@ bun run e2e:local               # starts the real server and checks: upload, bid
 ## Notes
 
 - Walrus testnet refuses writes during an epoch change (`EpochChangeSync`), and occasionally the upload relay
-  times out. The backend keeps retrying a bid (backing off to once a minute) for up to 2 hours.
+  times out. The backend retries a paid bid (backing off to once a minute) until it's stored, keeps its drawing,
+  and remembers it across restarts. It only gives up on a bid whose drawing never arrives within 2 hours.
   `bun run scripts/wait-walrus.ts` waits for the epoch change to finish.
 - `data/` (git-ignored) holds pending drawings, the last bid seen, and sha256 → blob ID.

@@ -7,14 +7,15 @@ check its sha256 against what was paid, and only then draw it (otherwise: TAMPER
 ## Run against a local chain
 
 ```sh
-anvil --block-time 1          # terminal 1. --block-time matters: without it the chain clock stops between txs
-cd contract && forge script script/DeployLocal.s.sol --rpc-url local --broadcast \
-  --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
-cd web && bun dev             # http://localhost:5173, defaults point at the local deployment
+scripts/local-chain.sh 0xYourWallet   # anvil + contracts; your wallet gets 100 gas and 1,000 USDC. Ctrl+C stops it
+scripts/fund.sh 0xYourWallet 500      # top up later while it runs
+cd backend && bun run dev:local       # optional: stores drawings so they actually show up
+cd web && bun run dev:local           # http://localhost:5173, pointed at the local backend
 ```
 
-In your wallet, add network `http://127.0.0.1:8545` (chain 31337) and import one of anvil's public dev keys
-(accounts 0–4 hold 1,000 MockUSDC). Never use those keys anywhere real.
+In your wallet, add network `http://127.0.0.1:8545` (chain ID 31337, currency USDC). The chain starts fresh
+each time, so re-run with your address after restarting it, and reset the account's nonce in the wallet if it
+complains.
 
 ## Arc testnet
 

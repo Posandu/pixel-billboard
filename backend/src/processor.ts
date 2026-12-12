@@ -6,11 +6,12 @@ import type { DrawingStore } from "./drawings";
 import { isFrameWithHash } from "./frame";
 import type { Storage } from "./storage";
 
-const GIVE_UP_MS = 2 * 3600_000; // Walrus testnet can refuse writes for a while, e.g. during an epoch change
+// A paid bid is retried until stored (Walrus testnet can refuse writes for a day); only a drawing that never
+// arrives is given up on.
+const DRAWING_WAIT_MS = 2 * 3600_000;
 const MAX_BACKOFF_MS = 60_000;
-const RECOVER_LAST_BIDS = 20;
 
-type Pending = { since: number; failures: number; nextTry: number; busy: boolean; waitingLogged: boolean };
+type Pending = { since: number; sha?: string; failures: number; nextTry: number; busy: boolean; waitingLogged: boolean };
 export type ScreenMessage = { type: "bid"; bidId: number; stage: "paid" } | { type: "bid"; bidId: number; stage: "stored"; blobId: string };
 
 const log = (msg: string) => console.log(`[processor] ${msg}`);
@@ -19,7 +20,7 @@ const newPending = (): Pending => ({ since: Date.now(), failures: 0, nextTry: 0,
 function createState(dataDir: string) {
   mkdirSync(dataDir, { recursive: true });
   const file = Bun.file(join(dataDir, "state.json"));
-  const data = { lastSeen: 0, blobBySha: {} as Record<string, string> };
+  const data = { lastSeen: 0, open: [] as number[], blobBySha: {} as Record<string, string> };
   return {
     data,
     load: async () => (await file.exists()) && Object.assign(data, await file.json()),
@@ -77,6 +78,7 @@ export function createProcessor(deps: {
   /** Resolves true once the bid has a blob attached on chain. */
   async function process(id: number, p: Pending): Promise<boolean> {
     const bid = await chain.bid(id);
+    p.sha = bid.sha256Hash;
     if (bid.blobId) return true;
     const blobId = await storeDrawing(id, bid.sha256Hash, p);
     if (!blobId) return false;
@@ -86,11 +88,23 @@ export function createProcessor(deps: {
     return true;
   }
 
+  async function close(id: number) {
+    pending.delete(id);
+    state.data.open = [...pending.keys()];
+    await state.save();
+  }
+
   function attempt(id: number, p: Pending) {
     if (p.busy || Date.now() < p.nextTry) return;
     p.busy = true;
     process(id, p)
-      .then((done) => done && pending.delete(id))
+      .then((done) => {
+        if (done) return close(id);
+        if (Date.now() - p.since > DRAWING_WAIT_MS) {
+          log(`bid #${id}: giving up, the drawing was never uploaded`);
+          return close(id);
+        }
+      })
       .catch((e) => {
         p.failures++;
         const wait = Math.min(MAX_BACKOFF_MS, 2000 * 2 ** p.failures);
@@ -99,10 +113,6 @@ export function createProcessor(deps: {
       })
       .finally(() => {
         p.busy = false;
-        if (pending.has(id) && Date.now() - p.since > GIVE_UP_MS) {
-          log(`bid #${id}: giving up (${p.failures ? "storing kept failing" : "drawing never uploaded"})`);
-          pending.delete(id);
-        }
       });
   }
 
@@ -115,6 +125,7 @@ export function createProcessor(deps: {
     }
     if (count > state.data.lastSeen) {
       state.data.lastSeen = count;
+      state.data.open = [...pending.keys()];
       await state.save();
     }
     for (const [id, p] of pending) attempt(id, p);
@@ -133,13 +144,11 @@ export function createProcessor(deps: {
 
   return {
     status,
+    /** Drawings that paid bids still need, so the cleanup keeps them. */
+    neededShas: () => new Set([...pending.values()].flatMap((p) => (p.sha ? [p.sha] : []))),
     async start() {
       await state.load();
-      // Recent bids seen before a restart that still have no blob.
-      const count = await chain.bidCount();
-      for (let id = Math.max(1, count - RECOVER_LAST_BIDS); id <= Math.min(count, state.data.lastSeen); id++) {
-        if (!(await chain.bid(id)).blobId) pending.set(id, newPending());
-      }
+      for (const id of state.data.open) pending.set(id, newPending());
       loop();
     },
     stop: () => clearTimeout(timer),

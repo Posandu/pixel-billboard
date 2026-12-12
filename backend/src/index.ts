@@ -15,8 +15,6 @@ if (owner.toLowerCase() !== chain.account.toLowerCase()) {
 
 const storage = createStorage(config);
 const drawings = createDrawingStore(config.dataDir);
-drawings.sweep();
-setInterval(() => drawings.sweep(), 3600_000);
 
 const processor = createProcessor({
   cfg: config,
@@ -27,8 +25,14 @@ const processor = createProcessor({
 });
 const app = createApp({ contract: config.contract, drawings, storage, status: processor.status }).listen(config.port);
 
+setInterval(() => drawings.sweep(processor.neededShas()), 3600_000);
+
 console.log(`backend on http://localhost:${config.port}  storage=${storage.name}  contract=${config.contract}`);
 await processor.start();
+
+// The Walrus/Sui SDKs sometimes leave a failed network call unawaited (e.g. a dropped gRPC socket while a
+// store is retrying). Log it instead of letting it take the whole backend down; the bid just retries.
+process.on("unhandledRejection", (e) => console.error("[unhandled]", (e as Error)?.message ?? e));
 
 for (const signal of ["SIGINT", "SIGTERM"] as const) {
   process.on(signal, () => {

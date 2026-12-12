@@ -5,6 +5,7 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:local": "VITE_BACKEND_URL=http://127.0.0.1:3000 VITE_AGGREGATOR=http://127.0.0.1:3000/mock-walrus vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",

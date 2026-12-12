@@ -19,11 +19,12 @@ export function createDrawingStore(dataDir: string, maxFiles = 2000) {
       return (await f.exists()) ? new Uint8Array(await f.arrayBuffer()) : null;
     },
     remove: (sha: string) => file(sha).delete().catch(() => {}),
-    sweep(maxAgeMs = DAY_MS) {
+    /** Deletes drawings older than a day that no paid bid is waiting on. */
+    sweep(keep: Set<string>, maxAgeMs = DAY_MS) {
       const cutoff = Date.now() - maxAgeMs;
       for (const name of readdirSync(root)) {
         const p = join(root, name);
-        if (statSync(p).mtimeMs < cutoff) unlinkSync(p);
+        if (!keep.has(`0x${name.replace(/\.bin$/, "")}`) && statSync(p).mtimeMs < cutoff) unlinkSync(p);
       }
     },
   };

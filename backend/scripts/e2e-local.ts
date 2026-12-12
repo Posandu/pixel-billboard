@@ -53,26 +53,36 @@ async function waitForBlob(id: number, ms = 20_000): Promise<string> {
 }
 
 const dataDir = `/tmp/billboard-e2e-${Date.now()}`;
-const server = Bun.spawn(["bun", "run", "src/index.ts"], {
-  env: {
-    ...process.env,
-    PORT: String(PORT),
-    STORAGE: "local",
-    DATA_DIR: dataDir,
-    POLL_MS: "500",
-    ARC_RPC_URL: RPC,
-    CHAIN_ID: "31337",
-    CONTRACT_ADDRESS: BOARD,
-    ARC_PRIVATE_KEY: ANVIL_OWNER_KEY,
-  },
-  stdout: "pipe",
-  stderr: "inherit",
-});
 const logs: string[] = [];
-(async () => {
-  for await (const chunk of server.stdout) logs.push(...new TextDecoder().decode(chunk).split("\n").filter(Boolean));
-})();
-for (let i = 0; i < 50 && !(await fetch(API).then((r) => r.ok).catch(() => false)); i++) await Bun.sleep(200);
+const upload = (bytes: Uint8Array) =>
+  fetch(`${API}/api/drawings`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: bytes as BodyInit });
+type St = { bidCount: number; open: number[]; lastError: string | null };
+const status = async () => (await (await fetch(`${API}/api/status`)).json()) as St;
+
+async function startServer() {
+  const server = Bun.spawn(["bun", "run", "src/index.ts"], {
+    env: {
+      ...process.env,
+      PORT: String(PORT),
+      STORAGE: "local",
+      DATA_DIR: dataDir,
+      POLL_MS: "500",
+      ARC_RPC_URL: RPC,
+      CHAIN_ID: "31337",
+      CONTRACT_ADDRESS: BOARD,
+      ARC_PRIVATE_KEY: ANVIL_OWNER_KEY,
+    },
+    stdout: "pipe",
+    stderr: "inherit",
+  });
+  (async () => {
+    for await (const chunk of server.stdout) logs.push(...new TextDecoder().decode(chunk).split("\n").filter(Boolean));
+  })();
+  for (let i = 0; i < 50 && !(await fetch(API).then((r) => r.ok).catch(() => false)); i++) await Bun.sleep(200);
+  return server;
+}
+
+let server = await startServer();
 
 try {
   check("backend is up", await fetch(API).then((r) => r.ok).catch(() => false));
@@ -88,7 +98,7 @@ try {
   check("rejects a drawing that isn't 1,024 bytes", bad.status === 400);
 
   const d1 = drawing(1);
-  const up = await fetch(`${API}/api/drawings`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: d1 });
+  const up = await upload(d1);
   const upJson = (await up.json()) as { sha256: string };
   check("upload returns the drawing's sha256", up.ok && upJson.sha256 === sha256Hex(d1));
 
@@ -109,24 +119,33 @@ try {
   await Bun.sleep(1500);
   const [, , beforeUpload] = await pub.readContract({ address: BOARD, abi, functionName: "screen" });
   check("bid #2 without a drawing waits (no blob yet)", beforeUpload === "");
-  await fetch(`${API}/api/drawings`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: d2 });
+  await upload(d2);
   const blob2 = await waitForBlob(2);
   check("drawing uploaded after the bid still gets stored and attached", !!blob2);
 
-  await fetch(`${API}/api/drawings`, { method: "POST", headers: { "content-type": "application/octet-stream" }, body: d1 });
+  await upload(d1);
   await bid(sha256Hex(d1));
   const blob3 = await waitForBlob(3);
   check("same drawing as bid #1 reuses its blob", blob3 === blob1);
 
-  type St = { bidCount: number; open: number[]; lastError: string | null };
   let st = {} as St;
   for (let i = 0; i < 20; i++) {
-    st = (await (await fetch(`${API}/api/status`)).json()) as St;
+    st = await status();
     if (st.open.length === 0) break;
     await Bun.sleep(250);
   }
   check("status: 3 bids, nothing open, no errors", st.bidCount === 3 && st.open.length === 0 && !st.lastError, JSON.stringify(st));
   ws.close();
+
+  const d4 = drawing(4);
+  await bid(sha256Hex(d4));
+  for (let i = 0; i < 20 && !(await status()).open.includes(4); i++) await Bun.sleep(250);
+  server.kill();
+  await server.exited;
+  server = await startServer();
+  check("after a restart, bid #4 is still waiting", (await status()).open.includes(4));
+  await upload(d4);
+  check("and gets stored once its drawing arrives", !!(await waitForBlob(4)));
 } catch (e) {
   failures++;
   console.log("FAIL  crashed:", (e as Error).message);
