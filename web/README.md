@@ -1,32 +1,31 @@
-# React + TypeScript + Vite
+# web
 
-This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
+Vite + React + viem. Draw a 128×64 picture, bid USDC, watch the live screen, browse the history.
+The live screen and history work the way the ESP will: read the contract, fetch the blob from Walrus,
+check its sha256 against what was paid, and only then draw it (otherwise: TAMPERED).
 
-Currently, two official plugins are available:
+## Run against a local chain
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
-
-## React Compiler
-
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
-
-## Expanding the Oxlint configuration
-
-If you are developing a production application, we recommend enabling type-aware lint rules by installing `tsrs` and editing `.oxlintrc.json`:
-
-```json
-{
-  "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "plugins": ["react", "typescript", "oxc"],
-  "options": {
-    "typeAware": true
-  },
-  "rules": {
-    "react/rules-of-hooks": "error",
-    "react/only-export-components": ["warn", { "allowConstantExport": true }]
-  }
-}
+```sh
+anvil --block-time 1          # terminal 1. --block-time matters: without it the chain clock stops between txs
+cd contract && forge script script/DeployLocal.s.sol --rpc-url local --broadcast \
+  --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
+cd web && bun dev             # http://localhost:5173, defaults point at the local deployment
 ```
 
-See the [Oxlint rules documentation](https://oxc.rs/docs/guide/usage/linter/rules) for the full list of rules and categories.
+In your wallet, add network `http://127.0.0.1:8545` (chain 31337) and import one of anvil's public dev keys
+(accounts 0–4 hold 1,000 MockUSDC). Never use those keys anywhere real.
+
+## Arc testnet
+
+`cp .env.arc.example .env.local`, fill in `VITE_CONTRACT` and `VITE_FROM_BLOCK` after deploying, `bun dev`.
+
+## Tests
+
+```sh
+bun run test                  # pixel format + sha256 (must match the backend and firmware bit for bit)
+bun run e2e                   # headless browser vs a fresh `anvil --block-time 1` + DeployLocal:
+                              # draw, connect, approve+bid, lock, storing → verified, TAMPERED, too-low bid, history
+```
+
+`VITE_BACKEND_URL` empty = bids still work, but nothing uploads the drawing, so it never gets stored.
