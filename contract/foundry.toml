@@ -1,0 +1,42 @@
+[profile.default]
+src = "src"
+test = "test"
+script = "script"
+out = "out"
+libs = ["lib"]
+solc_version = "0.8.30"   # pinned, never "latest"
+evm_version = "cancun"   # conservative; nothing here needs newer opcodes
+optimizer = true
+optimizer_runs = 200
+remappings = [
+  "@openzeppelin/contracts/=lib/openzeppelin-contracts/contracts/",
+  "forge-std/=lib/forge-std/src/",
+]
+# keystore/secret files are never read by scripts
+fs_permissions = [{ access = "read", path = "./out" }]
+
+[fuzz]
+runs = 1000
+
+[invariant]
+runs = 256
+depth = 64
+fail_on_revert = false
+
+# Deeper runs: FOUNDRY_PROFILE=deep forge test
+[profile.deep.fuzz]
+runs = 10000
+
+[profile.deep.invariant]
+runs = 1000
+depth = 128
+
+[rpc_endpoints]
+local = "http://127.0.0.1:8545"
+arc_testnet = "https://rpc.testnet.arc.io"
+
+[fmt]
+line_length = 120
+
+[lint]
+lint_on_build = false
