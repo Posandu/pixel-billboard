@@ -38,7 +38,7 @@ export function Editor({ pixels, onChange }: { pixels: Pixels; onChange: (p: Pix
       }
   };
 
-  // Bresenham between pointer samples, so fast strokes don't leave gaps.
+  // Bresenham between pointer samples so fast strokes don't leave gaps.
   const line = (p: Pixels, [x0, y0]: [number, number], [x1, y1]: [number, number]) => {
     const dx = Math.abs(x1 - x0);
     const dy = -Math.abs(y1 - y0);

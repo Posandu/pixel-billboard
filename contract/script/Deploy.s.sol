@@ -5,7 +5,7 @@ import {Script, console} from "forge-std/Script.sol";
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {PixelBillboard} from "../src/PixelBillboard.sol";
 
-/// Arc testnet. The deployer becomes the owner (gets the USDC, attaches blobs).
+/// Arc testnet; the deployer becomes the owner.
 ///   forge script script/Deploy.s.sol --rpc-url arc_testnet --account deployer --broadcast
 contract Deploy is Script {
     function run() external {

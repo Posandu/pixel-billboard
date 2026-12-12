@@ -1,7 +1,6 @@
 import { defineChain, type Address } from "viem";
 
-// Defaults point at a fresh local anvil with script/DeployLocal.s.sol deployed.
-// For Arc testnet, copy .env.arc.example to .env.local and fill it in.
+// Defaults match a fresh anvil with DeployLocal; see .env.arc.example for Arc testnet.
 const env = import.meta.env;
 
 export const config = {
@@ -19,7 +18,7 @@ export const config = {
 export const chain = defineChain({
   id: config.chainId,
   name: config.chainName,
-  // Arc pays gas in USDC; the native balance has 18 decimals (the ERC-20 has 6).
+  // Arc's native gas token is USDC with 18 decimals (the ERC-20 interface has 6).
   nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
   rpcUrls: { default: { http: [config.rpcUrl] } },
   blockExplorers: config.explorer ? { default: { name: "Explorer", url: config.explorer } } : undefined,

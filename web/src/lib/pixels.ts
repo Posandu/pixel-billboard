@@ -1,12 +1,11 @@
-// The picture format everything shares (site, backend, screen):
-// 128 x 64 at 1 bit = 1,024 bytes, row-major from the top-left, 16 bytes per row,
-// highest bit = leftmost pixel, 1 = lit. The sha256 the bidder pays for is over exactly these bytes.
+// Shared with the backend and firmware: 128x64 at 1 bit = 1,024 bytes, row-major from the top-left,
+// highest bit = leftmost pixel, 1 = lit. Bidders pay for the sha256 of exactly these bytes.
 
 export const W = 128;
 export const H = 64;
 export const FRAME_BYTES = (W * H) / 8;
 
-/** One byte per pixel (0 or 1), W*H long. Easier to edit than packed bits. */
+/** One byte per pixel (0 or 1); easier to edit than packed bits. */
 export type Pixels = Uint8Array;
 
 export const blank = (): Pixels => new Uint8Array(W * H);
@@ -30,7 +29,7 @@ export async function sha256Hex(bytes: Uint8Array): Promise<`0x${string}`> {
 
 export const isEmpty = (p: Pixels) => !p.some((v) => v);
 
-/** Fit an image into 128x64 (cover), grayscale it and Floyd–Steinberg dither to 1 bit. */
+/** Cover-fits an image to 128x64 and Floyd–Steinberg dithers it to 1 bit. */
 export function ditherImage(img: CanvasImageSource & { width: number; height: number }): Pixels {
   const c = document.createElement("canvas");
   c.width = W;

@@ -1,55 +1,89 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import type { Hex } from "viem";
-import { fetchVerified, readBoard, type Board, type Verified } from "./lib/chain";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { Address, Hex } from "viem";
+import { readBoard, type Board } from "./lib/chain";
+import { decode } from "./lib/pixels";
+import { connect, connectedAccount, explain, usdcBalance } from "./lib/wallet";
+import { fetchVerified, type Verified } from "./lib/walrus";
 
-/** Polls the contract. `refresh()` re-reads straight away (after a bid). */
 export function useBoard(intervalMs = 2000) {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const alive = useRef(true);
 
   const refresh = useCallback(async () => {
     try {
-      const b = await readBoard();
-      if (alive.current) { setBoard(b); setError(null); }
+      setBoard(await readBoard());
+      setError(null);
     } catch (e) {
-      if (alive.current) setError((e as Error).message);
+      setError((e as Error).message);
     }
   }, []);
 
   useEffect(() => {
-    alive.current = true;
     refresh();
-    const t = setInterval(refresh, intervalMs);
-    return () => { alive.current = false; clearInterval(t); };
+    const timer = setInterval(refresh, intervalMs);
+    return () => clearInterval(timer);
   }, [refresh, intervalMs]);
 
   return { board, error, refresh };
 }
 
-/** Fetch + verify a blob once it's attached. */
-export function useVerified(blobId: string | undefined, sha: Hex | undefined) {
+/** The verified drawing for a bid; `verified` is null while it's loading or when there's no blob. */
+export function useDrawing(blobId: string | undefined, sha: Hex | undefined) {
   const key = blobId && sha ? `${blobId}:${sha}` : null;
-  const [v, setV] = useState<{ key: string; result: Verified } | null>(null);
+  const [result, setResult] = useState<{ key: string; verified: Verified } | null>(null);
+
   useEffect(() => {
     if (!blobId || !sha) return;
-    let on = true;
-    fetchVerified(blobId, sha).then((result) => on && setV({ key: `${blobId}:${sha}`, result }));
-    return () => { on = false; };
+    let current = true;
+    fetchVerified(blobId, sha).then((verified) => current && setResult({ key: `${blobId}:${sha}`, verified }));
+    return () => {
+      current = false;
+    };
   }, [blobId, sha]);
-  return v && v.key === key ? v.result : null; // a stale result for another blob never shows
+
+  const verified = result?.key === key ? result.verified : null;
+  const pixels = useMemo(() => (verified?.status === "ok" ? decode(verified.bytes) : null), [verified]);
+  return { verified, pixels };
 }
 
-/** Seconds left until a chain timestamp, ticking locally. */
+/** Seconds until a chain timestamp, counted down locally from the chain's own clock. */
 export function useCountdown(until: number, chainNow: number) {
   const [left, setLeft] = useState(0);
   useEffect(() => {
     const start = Date.now();
-    const base = until - chainNow;
-    const tick = () => setLeft(Math.max(0, Math.ceil(base - (Date.now() - start) / 1000)));
+    const tick = () => setLeft(Math.max(0, Math.ceil(until - chainNow - (Date.now() - start) / 1000)));
     tick();
-    const t = setInterval(tick, 250);
-    return () => clearInterval(t);
+    const timer = setInterval(tick, 250);
+    return () => clearInterval(timer);
   }, [until, chainNow]);
   return left;
+}
+
+export function useWallet(refreshKey: unknown) {
+  const [account, setAccount] = useState<Address | null>(null);
+  const [balance, setBalance] = useState<bigint | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    connectedAccount().then(setAccount).catch(() => {});
+    const eth = window.ethereum;
+    const onChange = (accounts: Address[]) => setAccount(accounts[0] ?? null);
+    eth?.on?.("accountsChanged", onChange);
+    return () => eth?.removeListener?.("accountsChanged", onChange);
+  }, []);
+
+  useEffect(() => {
+    if (account) usdcBalance(account).then(setBalance).catch(() => setBalance(null));
+  }, [account, refreshKey]);
+
+  const connectWallet = async () => {
+    setError(null);
+    try {
+      setAccount(await connect());
+    } catch (e) {
+      setError(explain(e));
+    }
+  };
+
+  return { account, balance, error, connect: connectWallet };
 }

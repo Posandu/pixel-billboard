@@ -1,7 +1,5 @@
-// End-to-end check of the web app in a headless browser, against a local anvil chain.
-//   anvil  (fresh, in another terminal)  +  forge script DeployLocal  first, then:  node e2e/e2e.mjs
-// A stand-in on :8787 plays both the backend (POST /api/drawings) and a Walrus aggregator
-// (GET /v1/blobs/<id>). The test itself does what the backend will do: attachBlob as the owner.
+// Headless browser run against a fresh `anvil --block-time 1` with DeployLocal deployed.
+// A stand-in on :8787 plays the backend and the Walrus aggregator; the test attaches blobs as the owner.
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { spawn } from "node:child_process";
@@ -21,7 +19,6 @@ const abi = parseAbi([
 const pub = createPublicClient({ chain: foundry, transport: http(RPC) });
 const owner = createWalletClient({ chain: foundry, transport: http(RPC), account: OWNER });
 
-// ---------------------------------------------------------------- stand-in backend + aggregator
 const drawings = new Map(); // sha -> bytes
 const blobs = new Map(); // blobId -> bytes
 const sha = (b) => "0x" + createHash("sha256").update(b).digest("hex");
@@ -48,14 +45,15 @@ const server = createServer((req, res) => {
   res.end();
 }).listen(8787);
 
-// ---------------------------------------------------------------- vite
-const vite = spawn("bunx", ["vite", "--port", "5199", "--strictPort"], {
+const vite = spawn("bunx", ["vite", "--port", "5199", "--strictPort", "--bypass-lock"], {
   env: { ...process.env, VITE_AGGREGATOR: "http://127.0.0.1:8787", VITE_BACKEND_URL: "http://127.0.0.1:8787" },
   stdio: ["ignore", "pipe", "inherit"],
 });
-await new Promise((ok) => vite.stdout.on("data", (d) => String(d).includes("5199") && ok()));
+await new Promise((ok, fail) => {
+  vite.stdout.on("data", (d) => String(d).includes("5199") && ok());
+  vite.on("exit", (code) => fail(new Error(`vite exited (${code}) before starting`)));
+});
 
-// ---------------------------------------------------------------- helpers
 let failures = 0;
 const check = (name, cond, extra = "") => {
   console.log(`${cond ? "PASS" : "FAIL"}  ${name}${extra ? `  (${extra})` : ""}`);
@@ -74,7 +72,6 @@ async function paidDrawing() {
   return drawings.get(paidSha.toLowerCase());
 }
 
-// ---------------------------------------------------------------- browser
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1400, height: 1000 } });
 const consoleErrors = [];

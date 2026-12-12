@@ -4,11 +4,8 @@ pragma solidity 0.8.30;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 
-/// @title PixelBillboard
-/// @notice Pay USDC to put a 128x64 drawing on a real OLED screen.
-///   1. Bidder calls bid(amount, sha256 of the drawing's 1,024 bytes). USDC goes straight to the owner.
-///   2. The owner (backend) stores the drawing on Walrus and calls attachBlob(bidId, blobId).
-///   3. Screens read screen(), fetch the blob and check its sha256 before drawing it.
+/// Pay USDC to put a 128x64 drawing on an OLED screen. Bids carry the drawing's sha256; the owner
+/// (backend) stores the drawing on Walrus and attaches its blob ID; screens verify the hash themselves.
 contract PixelBillboard is Ownable {
     uint256 public constant BASE_BID = 100_000; // 0.10 USDC (6 decimals)
     uint256 public constant STEP = 10_000; // 0.01 USDC
@@ -51,8 +48,10 @@ contract PixelBillboard is Ownable {
 
     /// @notice Approve this contract for `amount` USDC first.
     function bid(uint256 amount, bytes32 sha256Hash) external returns (uint256 bidId) {
-        if (block.timestamp < lockedUntil()) revert Locked(lockedUntil());
-        if (amount < minBid()) revert BidTooLow(minBid());
+        uint256 until = lockedUntil();
+        if (block.timestamp < until) revert Locked(until);
+        uint256 minimum = minBid();
+        if (amount < minimum) revert BidTooLow(minimum);
 
         bidId = ++bidCount;
         bids[bidId] = BidInfo(msg.sender, uint64(block.timestamp), amount, sha256Hash, "");
@@ -67,7 +66,7 @@ contract PixelBillboard is Ownable {
         emit BlobAttached(bidId, blobId);
     }
 
-    /// @notice What a screen needs: latest bid ID, paid sha256, Walrus blob ID ("" while storing).
+    /// Latest bid ID, its paid sha256, and its Walrus blob ID ("" until attached).
     function screen() external view returns (uint256 bidId, bytes32 sha256Hash, string memory blobId) {
         BidInfo storage b = bids[bidCount];
         return (bidCount, b.sha256Hash, b.blobId);

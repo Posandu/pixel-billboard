@@ -1,15 +1,26 @@
 {
-  "name": "backend",
+  "name": "pixel-billboard-backend",
   "version": "1.0.50",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "bun run --watch src/index.ts"
+    "dev": "bun run --watch src/index.ts",
+    "start": "bun run src/index.ts",
+    "setup:morse": "bun run scripts/setup-morse.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "bun test",
+    "e2e:local": "bun run scripts/e2e-local.ts",
+    "smoke:walrus": "bun run scripts/smoke-walrus.ts"
   },
   "dependencies": {
-    "elysia": "latest"
+    "@arcadiasystems/morse-sdk": "0.12.0",
+    "@elysiajs/cors": "^1.4.3",
+    "@mysten/seal": "1.5.4",
+    "@mysten/sui": "2.39.1",
+    "@mysten/walrus": "1.2.39",
+    "elysia": "latest",
+    "viem": "^2.58.13"
   },
   "devDependencies": {
-    "bun-types": "latest"
-  },
-  "module": "src/index.js"
+    "bun-types": "latest",
+    "typescript": "5"
+  }
 }

@@ -6,7 +6,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {MockUSDC} from "../test/mocks/MockUSDC.sol";
 import {PixelBillboard} from "../src/PixelBillboard.sol";
 
-/// Local anvil only. Deploys MockUSDC + PixelBillboard (owner = anvil account 0) and gives accounts 0-4 1,000 USDC.
+/// Anvil only: MockUSDC + PixelBillboard (owner = account 0); accounts 0-4 get 1,000 USDC.
 ///   forge script script/DeployLocal.s.sol --rpc-url local --broadcast --unlocked --sender 0xf39Fd6e51aad88F6F4ce6aB8827279cffFb92266
 contract DeployLocal is Script {
     function run() external {
