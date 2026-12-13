@@ -1,8 +1,8 @@
 #pragma once
 
-// Arc testnet deployment (contract/script/Deploy.s.sol).
-#define RPC_URL "https://rpc.testnet.arc.io"
-#define CONTRACT "0x21A1Ea61Ec1D4cF709ef4234dD075BAb72ACd3fC"
+// Arc mainnet deployment (contract/script/Deploy.s.sol, BASE_BID=100000 STEP=50000).
+#define RPC_URL "https://rpc.mainnet.arc.io"
+#define CONTRACT "0x7AE2ae7A24E1B52A0289773E3cE45d1da36fDB4c"
 #define AGGREGATOR "https://aggregator.mainnet.walrus.mirai.cloud"
 
 #define POLL_MS 5000

@@ -22,7 +22,7 @@ contract DeployLocal is Script {
         for (uint256 i; i < devs.length; i++) {
             usdc.mint(devs[i], 1_000e6);
         }
-        PixelBillboard board = new PixelBillboard(IERC20(address(usdc)));
+        PixelBillboard board = new PixelBillboard(IERC20(address(usdc)), 2_000_000, 1_000_000);
         vm.stopBroadcast();
         console.log("MockUSDC      ", address(usdc));
         console.log("PixelBillboard", address(board));

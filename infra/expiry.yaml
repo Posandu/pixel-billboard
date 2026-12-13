@@ -1,0 +1,60 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Deletes the pixel-billboard stack (Lightsail server and static IP) once, before the AWS credits expire.
+
+# Deploy:  aws cloudformation deploy --region ap-south-1 --stack-name pixel-billboard-expiry \
+#            --template-file infra/expiry.yaml --capabilities CAPABILITY_IAM
+# Cancel:  aws cloudformation delete-stack --region ap-south-1 --stack-name pixel-billboard-expiry
+
+Parameters:
+  DeleteAt:
+    Type: String
+    Default: "2027-02-12T12:00:00"  # UTC; the Free plan credits expire 2027-02-13T13:58Z
+  TargetStack:
+    Type: String
+    Default: pixel-billboard
+
+Resources:
+  Role:
+    Type: AWS::IAM::Role
+    Properties:
+      Description: Lets EventBridge Scheduler delete the pixel-billboard stack and nothing else
+      AssumeRolePolicyDocument:
+        Version: "2012-10-17"
+        Statement:
+          - Effect: Allow
+            Principal: { Service: scheduler.amazonaws.com }
+            Action: sts:AssumeRole
+            Condition:
+              StringEquals: { "aws:SourceAccount": !Ref AWS::AccountId }
+      Policies:
+        - PolicyName: delete-billboard-stack
+          PolicyDocument:
+            Version: "2012-10-17"
+            Statement:
+              - Effect: Allow
+                Action: [cloudformation:DeleteStack, cloudformation:DescribeStacks, cloudformation:DescribeStackResources]
+                Resource: !Sub arn:aws:cloudformation:${AWS::Region}:${AWS::AccountId}:stack/${TargetStack}/*
+              # CloudFormation deletes the stack's resources with these same credentials.
+              - Effect: Allow
+                Action:
+                  - lightsail:GetInstance
+                  - lightsail:GetInstances
+                  - lightsail:DeleteInstance
+                  - lightsail:GetStaticIp
+                  - lightsail:GetStaticIps
+                  - lightsail:DetachStaticIp
+                  - lightsail:ReleaseStaticIp
+                Resource: "*"
+
+  DeleteSchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: One-time deletion of the pixel-billboard stack before the credits expire
+      ScheduleExpression: !Sub at(${DeleteAt})
+      ScheduleExpressionTimezone: UTC
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target:
+        Arn: arn:aws:scheduler:::aws-sdk:cloudformation:deleteStack
+        RoleArn: !GetAtt Role.Arn
+        Input: !Sub '{"StackName":"${TargetStack}"}'
+        RetryPolicy: { MaximumRetryAttempts: 10, MaximumEventAgeInSeconds: 86400 }

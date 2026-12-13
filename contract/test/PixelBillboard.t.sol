@@ -18,7 +18,7 @@ contract PixelBillboardTest is Test {
     function setUp() public {
         vm.warp(1_000_000);
         usdc = new MockUSDC();
-        board = new PixelBillboard(IERC20(address(usdc))); // this test contract is the owner
+        board = new PixelBillboard(IERC20(address(usdc)), 2e6, 1e6); // this test contract is the owner
         for (uint256 i; i < 2; i++) {
             address who = i == 0 ? alice : bob;
             usdc.mint(who, 100e6);
@@ -84,5 +84,19 @@ contract PixelBillboardTest is Test {
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, alice));
         board.attachBlob(1, "fake");
+    }
+
+    function test_CustomPrices() public {
+        PixelBillboard cheap = new PixelBillboard(IERC20(address(usdc)), 0.1e6, 0.05e6);
+        vm.prank(alice);
+        usdc.approve(address(cheap), type(uint256).max);
+        vm.prank(alice);
+        cheap.bid(0.1e6, A);
+        assertEq(cheap.minBid(), 0.15e6);
+    }
+
+    function test_RejectsZeroPrices() public {
+        vm.expectRevert(PixelBillboard.BadPrices.selector);
+        new PixelBillboard(IERC20(address(usdc)), 0, 1e6);
     }
 }

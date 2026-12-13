@@ -5,6 +5,16 @@ up on the screen within seconds, until someone pays a bit more. Every drawing is
 screen checks each one against the hash that was paid for before drawing it. A history page shows every
 picture ever shown.
 
+**Live: https://pixels.posandu.com** (Arc mainnet + Walrus mainnet)
+
+| | |
+| --- | --- |
+| Site | https://pixels.posandu.com (Vercel) |
+| Contract | [`0x7AE2ae7A24E1B52A0289773E3cE45d1da36fDB4c`](https://explorer.arc.io/address/0x7AE2ae7A24E1B52A0289773E3cE45d1da36fDB4c) on Arc mainnet (chain 5042) |
+| Bids | real USDC: 0.10 to start, +0.05 to outbid |
+| Storage | Walrus mainnet through Morse; the screen reads from `aggregator.mainnet.walrus.mirai.cloud` |
+| Backend | https://13-126-88-15.sslip.io (AWS Lightsail, `infra/lightsail.yaml`) |
+
 ```
 web/        Vite + React site: draw, bid, live screen, history
 backend/    Elysia on Bun: stores paid drawings on Walrus (via Morse), attaches blob IDs on chain, pings screens
@@ -20,8 +30,9 @@ How a bid flows:
 3. The backend sees the bid, stores the drawing on Walrus, reads it back, and calls `attachBlob(bidId, blobId)`.
 4. Screens and the site read `screen()`, fetch the blob, and draw it only if its sha256 matches what was paid.
 
-Bidding rules: the first bid is 2 USDC and each next one +1. Nobody can bid within 6 seconds of the
-last bid, and the price falls back to 2 USDC after 10 minutes with no bids.
+Bidding rules: the first bid and the outbid step are set at deploy time (`BASE_BID`, `STEP`): 0.10 USDC
+and +0.05 on Arc mainnet (`0x7AE2ae7A24E1B52A0289773E3cE45d1da36fDB4c`), 2 and +1 on testnet. Nobody can bid
+within 6 seconds of the last bid, and the price falls back to the first-bid price after 10 minutes with no bids.
 
 ## 1. Install
 

@@ -1,0 +1,67 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: Pixel Billboard backend - one small Lightsail server (Bun + Caddy) with a static IPv4.
+
+# Deploy:   aws cloudformation deploy --region ap-south-1 --stack-name pixel-billboard --template-file infra/lightsail.yaml
+# Remove:   aws cloudformation delete-stack --region ap-south-1 --stack-name pixel-billboard
+
+Parameters:
+  BundleId:
+    Type: String
+    Default: nano_3_1  # 512 MB, 2 vCPU, 20 GB, IPv4: USD 5/month
+  AvailabilityZone:
+    Type: String
+    Default: ap-south-1a
+
+Resources:
+  Server:
+    Type: AWS::Lightsail::Instance
+    Properties:
+      InstanceName: pixel-billboard
+      BlueprintId: ubuntu_24_04
+      BundleId: !Ref BundleId
+      AvailabilityZone: !Ref AvailabilityZone
+      Networking:
+        Ports:
+          - { FromPort: 22, ToPort: 22, Protocol: tcp }
+          - { FromPort: 80, ToPort: 80, Protocol: tcp }
+          - { FromPort: 443, ToPort: 443, Protocol: tcp }
+      UserData: |
+        #!/bin/bash
+        set -eux
+        # 1 GB swap: headroom for 512 MB of RAM.
+        fallocate -l 1G /swapfile && chmod 600 /swapfile && mkswap /swapfile && swapon /swapfile
+        echo '/swapfile none swap sw 0 0' >> /etc/fstab
+        apt-get update
+        DEBIAN_FRONTEND=noninteractive apt-get install -y unzip caddy
+        # Bun for a dedicated service user; the app goes in /opt/billboard (copied over SSH, with its .env).
+        useradd --system --create-home --home-dir /opt/billboard --shell /usr/sbin/nologin billboard
+        sudo -u billboard bash -c 'curl -fsSL https://bun.sh/install | bash'
+        cat > /etc/systemd/system/billboard.service <<'UNIT'
+        [Unit]
+        Description=Pixel Billboard backend
+        After=network-online.target
+        Wants=network-online.target
+        [Service]
+        User=billboard
+        WorkingDirectory=/opt/billboard/backend
+        EnvironmentFile=/opt/billboard/backend/.env
+        Environment=PORT=3000 DATA_DIR=/opt/billboard/data
+        ExecStart=/opt/billboard/.bun/bin/bun run src/index.ts
+        Restart=always
+        RestartSec=5
+        MemoryMax=400M
+        [Install]
+        WantedBy=multi-user.target
+        UNIT
+        systemctl daemon-reload
+        touch /var/lib/cloud/instance/billboard-ready
+
+  Ip:
+    Type: AWS::Lightsail::StaticIp
+    Properties:
+      StaticIpName: pixel-billboard-ip
+      AttachedTo: !Ref Server
+
+Outputs:
+  PublicIp:
+    Value: !GetAtt Ip.IpAddress

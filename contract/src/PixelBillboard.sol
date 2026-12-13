@@ -7,8 +7,8 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 /// Pay USDC to put a 128x64 drawing on an OLED screen. Bids carry the drawing's sha256; the owner
 /// (backend) stores the drawing on Walrus and attaches its blob ID; screens verify the hash themselves.
 contract PixelBillboard is Ownable {
-    uint256 public constant BASE_BID = 2_000_000; // 2 USDC (6 decimals)
-    uint256 public constant STEP = 1_000_000; // 1 USDC
+    uint256 public immutable BASE_BID; // first bid, in USDC base units (6 decimals)
+    uint256 public immutable STEP; // each outbid must add at least this much
     uint256 public constant LOCK = 6 seconds;
     uint256 public constant HOLD = 10 minutes; // price resets to BASE_BID after this
 
@@ -31,9 +31,13 @@ contract PixelBillboard is Ownable {
     error Locked(uint256 until);
     error UnknownBid();
     error AlreadyAttached();
+    error BadPrices();
 
-    constructor(IERC20 usdc_) Ownable(msg.sender) {
+    constructor(IERC20 usdc_, uint256 baseBid, uint256 step) Ownable(msg.sender) {
+        if (baseBid == 0 || step == 0) revert BadPrices();
         usdc = usdc_;
+        BASE_BID = baseBid;
+        STEP = step;
     }
 
     function lockedUntil() public view returns (uint256) {
