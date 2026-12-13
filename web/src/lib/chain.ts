@@ -1,8 +1,17 @@
 import { createPublicClient, http, type Address, type Hex } from "viem";
 import { chain, config } from "../config";
 import { billboardAbi } from "./abi";
+import { parseAbi } from "viem";
 
-export const publicClient = createPublicClient({ chain, transport: http() });
+// Arc's public RPC rate-limits bursts (HTTP 429): back off and retry rather than fail the page.
+// Reads issued together are folded into one Multicall3 eth_call where the chain has it.
+export const publicClient = createPublicClient({
+  chain,
+  batch: { multicall: !!chain.contracts?.multicall3 },
+  transport: http(undefined, { retryCount: 6, retryDelay: 500 }),
+});
+const multicall3 = chain.contracts?.multicall3?.address;
+const timestampAbi = parseAbi(["function getCurrentBlockTimestamp() view returns (uint256)"]);
 const board = { address: config.contract, abi: billboardAbi } as const;
 
 export type BidInfo = {
@@ -12,6 +21,9 @@ export type BidInfo = {
   amount: bigint;
   sha256Hash: Hex;
   blobId: string;
+  /** Only known when read from events (history). */
+  bidTx?: Hex;
+  attachTx?: Hex;
 };
 
 export type Board = {
@@ -27,21 +39,28 @@ async function getBid(id: number): Promise<BidInfo> {
   return { id, bidder, at: Number(at), amount, sha256Hash, blobId };
 }
 
+const chainTime = async () =>
+  multicall3
+    ? publicClient.readContract({ address: multicall3, abi: timestampAbi, functionName: "getCurrentBlockTimestamp" })
+    : (await publicClient.getBlock()).timestamp;
+
+let topCache: BidInfo | null = null;
+
+/** One round trip in the usual case: the four reads below share a single multicall, and the top bid's
+ *  bidder and amount are only fetched again when a new bid appears. */
 export async function readBoard(): Promise<Board> {
-  const [count, minBid, lockedUntil, block] = await Promise.all([
+  const [count, minBid, lockedUntil, now, screen] = await Promise.all([
     publicClient.readContract({ ...board, functionName: "bidCount" }),
     publicClient.readContract({ ...board, functionName: "minBid" }),
     publicClient.readContract({ ...board, functionName: "lockedUntil" }),
-    publicClient.getBlock(),
+    chainTime(),
+    publicClient.readContract({ ...board, functionName: "screen" }),
   ]);
   const bidCount = Number(count);
-  return {
-    bidCount,
-    minBid,
-    lockedUntil: Number(lockedUntil),
-    chainNow: Number(block.timestamp),
-    top: bidCount > 0 ? await getBid(bidCount) : null,
-  };
+  if (bidCount === 0) topCache = null;
+  else if (topCache?.id !== bidCount) topCache = await getBid(bidCount);
+  else if (!topCache.blobId && screen[0] === count) topCache = { ...topCache, blobId: screen[2] };
+  return { bidCount, minBid, lockedUntil: Number(lockedUntil), chainNow: Number(now), top: topCache };
 }
 
 const LOG_CHUNK = 10_000n;
@@ -50,7 +69,7 @@ const LOG_CHUNK = 10_000n;
 export async function readHistory(): Promise<BidInfo[]> {
   const latest = await publicClient.getBlockNumber();
   const bids = new Map<number, BidInfo>();
-  const blobs = new Map<number, string>();
+  const blobs = new Map<number, { blobId: string; tx: Hex }>();
   const blockTimes = new Map<bigint, Promise<number>>();
   const timeOf = (blockNumber: bigint) => {
     if (!blockTimes.has(blockNumber)) {
@@ -61,20 +80,19 @@ export async function readHistory(): Promise<BidInfo[]> {
 
   for (let fromBlock = config.fromBlock; fromBlock <= latest; fromBlock += LOG_CHUNK) {
     const toBlock = fromBlock + LOG_CHUNK - 1n < latest ? fromBlock + LOG_CHUNK - 1n : latest;
-    const [bidLogs, blobLogs] = await Promise.all([
-      publicClient.getContractEvents({ ...board, eventName: "Bid", fromBlock, toBlock }),
-      publicClient.getContractEvents({ ...board, eventName: "BlobAttached", fromBlock, toBlock }),
-    ]);
-    for (const { args, blockNumber } of bidLogs) {
+    // one request at a time: the public RPC rate-limits bursts
+    const bidLogs = await publicClient.getContractEvents({ ...board, eventName: "Bid", fromBlock, toBlock });
+    const blobLogs = await publicClient.getContractEvents({ ...board, eventName: "BlobAttached", fromBlock, toBlock });
+    for (const { args, blockNumber, transactionHash } of bidLogs) {
       const id = Number(args.bidId);
-      bids.set(id, { id, bidder: args.bidder!, amount: args.amount!, sha256Hash: args.sha256Hash!, at: await timeOf(blockNumber), blobId: "" });
+      bids.set(id, { id, bidder: args.bidder!, amount: args.amount!, sha256Hash: args.sha256Hash!, at: await timeOf(blockNumber), blobId: "", bidTx: transactionHash });
     }
-    for (const { args } of blobLogs) blobs.set(Number(args.bidId), args.blobId!);
+    for (const { args, transactionHash } of blobLogs) blobs.set(Number(args.bidId), { blobId: args.blobId!, tx: transactionHash });
   }
 
-  for (const [id, blobId] of blobs) {
+  for (const [id, { blobId, tx }] of blobs) {
     const bid = bids.get(id);
-    if (bid) bid.blobId = blobId;
+    if (bid) Object.assign(bid, { blobId, attachTx: tx });
   }
   return [...bids.values()].sort((a, b) => b.id - a.id);
 }

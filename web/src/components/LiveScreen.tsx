@@ -1,6 +1,8 @@
 import { useDrawing } from "../hooks";
 import type { Board } from "../lib/chain";
-import { short, usdc } from "../lib/format";
+import { explorer, short, usdc } from "../lib/format";
+import { Ext } from "./Ext";
+import { TimeAgo } from "./TimeAgo";
 import type { Verified } from "../lib/walrus";
 import { Oled } from "./Oled";
 
@@ -26,26 +28,27 @@ export function LiveScreen({ board, error }: { board: Board | null; error: strin
   return (
     <section className="live" aria-label="Live screen">
       <div className="bezel">
-        <Oled pixels={pixels} scale={4} />
-        {message && <div className={`oled-msg ${tone}`} data-testid="screen-message">{message}</div>}
+        {/* keyed by bid, so a new drawing gets the power-on fade and nothing else re-animates */}
+        <div className="screen-frame" key={pixels ? `bid-${top?.id}` : "empty"}>
+          <Oled pixels={pixels} scale={5} chrome={88} />
+        </div>
+        {message && <div key={message} className={`oled-msg ${tone}`} data-testid="screen-message">{message}</div>}
       </div>
-      <dl className="meta" data-testid="screen-meta">
+      <p className="meta" data-testid="screen-meta">
         {top ? (
           <>
-            <div><dt>Bid</dt><dd>#{top.id}</dd></div>
-            <div><dt>Paid</dt><dd>{usdc(top.amount)} USDC</dd></div>
-            <div><dt>By</dt><dd className="mono">{short(top.bidder)}</dd></div>
-            <div>
-              <dt>Check</dt>
-              <dd className={tone === "ok" || tone === "bad" ? tone : ""}>
-                {tone === "ok" ? "sha256 matches" : tone === "bad" ? "sha256 mismatch" : "pending"}
-              </dd>
-            </div>
+            <span>#{top.id}</span>
+            <span>{usdc(top.amount)} USDC</span>
+            <TimeAgo className="dim" at={top.at} />
+            <Ext className="mono" href={explorer("address", top.bidder)}>{short(top.bidder)}</Ext>
+            <span className={`check ${tone === "ok" || tone === "bad" ? tone : ""}`}>
+              {tone === "ok" ? "✓ verified" : tone === "bad" ? "✗ tampered" : "checking…"}
+            </span>
           </>
         ) : (
-          <div><dt>Status</dt><dd>{board ? "No bids yet" : "…"}</dd></div>
+          <span>{board ? "Nobody's on yet, be the first" : "…"}</span>
         )}
-      </dl>
+      </p>
     </section>
   );
 }

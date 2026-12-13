@@ -130,7 +130,7 @@ export function Editor({ pixels, onChange }: { pixels: Pixels; onChange: (p: Pix
         onPointerUp={up}
         onPointerCancel={up}
       >
-        <Oled pixels={pixels} scale={SCALE} />
+        <Oled pixels={pixels} scale={SCALE} chrome={82} />
       </div>
     </div>
   );

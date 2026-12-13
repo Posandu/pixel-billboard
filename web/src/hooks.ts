@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { Address, Hex } from "viem";
+import { config } from "./config";
 import { readBoard, type Board } from "./lib/chain";
 import { decode } from "./lib/pixels";
 import { connect, connectedAccount, explain, usdcBalance } from "./lib/wallet";
 import { fetchVerified, type Verified } from "./lib/walrus";
 
-export function useBoard(intervalMs = 2000) {
+/** The board, kept fresh without hammering the RPC: the backend's websocket says when something happened,
+ *  a slow poll covers the gaps, and nothing runs while the tab is hidden. */
+export function useBoard(intervalMs = 15_000) {
   const [board, setBoard] = useState<Board | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -19,9 +22,39 @@ export function useBoard(intervalMs = 2000) {
   }, []);
 
   useEffect(() => {
-    refresh();
-    const timer = setInterval(refresh, intervalMs);
-    return () => clearInterval(timer);
+    let timer: ReturnType<typeof setInterval> | undefined;
+    const start = () => {
+      clearInterval(timer);
+      if (document.hidden) return;
+      refresh();
+      timer = setInterval(refresh, intervalMs);
+    };
+    document.addEventListener("visibilitychange", start);
+    start();
+
+    // push: the backend pings when a bid is paid and when its drawing is stored
+    let ws: WebSocket | undefined;
+    let retry: ReturnType<typeof setTimeout> | undefined;
+    let closed = false;
+    const open = () => {
+      if (!config.backend || closed) return;
+      ws = new WebSocket(`${config.backend.replace(/^http/, "ws")}/screen`);
+      ws.onmessage = (e) => {
+        if (!document.hidden && String(e.data).includes('"bid"')) refresh();
+      };
+      ws.onclose = () => {
+        if (!closed) retry = setTimeout(open, 10_000);
+      };
+    };
+    open();
+
+    return () => {
+      closed = true;
+      clearInterval(timer);
+      clearTimeout(retry);
+      ws?.close();
+      document.removeEventListener("visibilitychange", start);
+    };
   }, [refresh, intervalMs]);
 
   return { board, error, refresh };

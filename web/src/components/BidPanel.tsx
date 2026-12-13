@@ -1,12 +1,12 @@
 import { useState, type ReactNode } from "react";
 import { parseUnits } from "viem";
-import { config } from "../config";
 import { useCountdown, useWallet } from "../hooks";
 import { uploadDrawing } from "../lib/backend";
 import type { Board } from "../lib/chain";
 import { short, usdc } from "../lib/format";
 import { encode, isEmpty, sha256Hex, type Pixels } from "../lib/pixels";
 import { explain, placeBid, type Step } from "../lib/wallet";
+import { Confetti } from "./Sprites";
 
 const STEP_TEXT: Record<Step, string> = {
   upload: "Sending drawing to the backend…",
@@ -59,18 +59,18 @@ export function BidPanel({ board, pixels, onBid }: { board: Board | null; pixels
     }
   }
 
-  let status: ReactNode = "USDC goes to the screen's owner. No refunds when you're outbid.";
+  let status: ReactNode = <span>USDC goes to the screen's owner. No refunds when you're outbid.</span>;
   if (error ?? wallet.error) status = <span className="bad">{error ?? wallet.error}</span>;
-  else if (!wallet.account) status = "Connect a wallet to bid.";
-  else if (empty) status = "Draw something first.";
-  else if (tooLow) status = <span className="bad">At least {usdc(min)} USDC.</span>;
-  else if (tooPoor) status = <span className="bad">Not enough USDC in this wallet.</span>;
+  else if (!wallet.account) status = <span>Connect a wallet to bid</span>;
+  else if (empty) status = <span>Draw something first</span>;
+  else if (tooLow) status = <span className="bad">At least {usdc(min)} USDC</span>;
+  else if (tooPoor) status = <span className="bad">Not enough USDC in this wallet</span>;
   else if (done) status = <span className="ok">{done}</span>;
 
   return (
-    <section className="panel bid" aria-label="Bid">
+    <section className="card bid" aria-label="Bid">
       <div className="row between">
-        <h2>Take the screen</h2>
+        <h2>Place a bid</h2>
         {wallet.account ? (
           <span className="pill mono" data-testid="account">
             {short(wallet.account)}
@@ -81,11 +81,10 @@ export function BidPanel({ board, pixels, onBid }: { board: Board | null; pixels
         )}
       </div>
 
-      <div className="facts">
-        <div><span>Minimum</span><strong data-testid="min-bid">{board ? `${usdc(min)} USDC` : "…"}</strong></div>
-        <div><span>Lock</span><strong>{lockLeft > 0 ? `${lockLeft}s` : "open"}</strong></div>
-        <div><span>Network</span><strong>{config.chainName}</strong></div>
-      </div>
+      <p className="facts">
+        Beat <strong data-testid="min-bid">{board ? `${usdc(min)} USDC` : "…"}</strong> to take it
+        {lockLeft > 0 && <span className="lock"> · locked {lockLeft}s</span>}
+      </p>
 
       <label className="amount">
         <span>Your bid</span>
@@ -109,7 +108,11 @@ export function BidPanel({ board, pixels, onBid }: { board: Board | null; pixels
         {step ? STEP_TEXT[step] : lockLeft > 0 ? `Locked for ${lockLeft}s` : "Bid and show it"}
       </button>
 
-      <p className="hint" role="status" data-testid="bid-status">{status}</p>
+      {done && <Confetti key={done} />}
+      <p className="hint" role="status" data-testid="bid-status">
+        {/* remount only the text, so a new message fades in while the live region stays put */}
+        <span key={String(error ?? wallet.error ?? (!wallet.account ? "connect" : empty ? "empty" : tooLow ? "low" : tooPoor ? "poor" : done ?? "ok"))}>{status}</span>
+      </p>
     </section>
   );
 }

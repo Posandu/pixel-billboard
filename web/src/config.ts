@@ -22,4 +22,6 @@ export const chain = defineChain({
   nativeCurrency: { name: "USDC", symbol: "USDC", decimals: 18 },
   rpcUrls: { default: { http: [config.rpcUrl] } },
   blockExplorers: config.explorer ? { default: { name: "Explorer", url: config.explorer } } : undefined,
+  // Multicall3 is deployed on Arc; a plain local anvil doesn't have it.
+  contracts: config.chainId === 31337 ? undefined : { multicall3: { address: "0xcA11bde05977b3631167028862bE2a173976CA11" } },
 });
