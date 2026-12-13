@@ -19,11 +19,11 @@ BearSSL::WiFiClientSecure tls;
 uint8_t frame[FRAME_BYTES];
 
 struct Screen {
-  uint32_t bidId = 0;
+  uint32_t bidId = UINT32_MAX;  // nothing drawn yet (0 means the contract has no bids)
   uint8_t sha[32] = {};
   String blobId;
 };
-Screen shown;  // what's on the display now; bidId 0 = nothing yet
+Screen shown;  // what's on the display now
 
 void message(const String& top, const String& bottom = "") {
   oled.clearDisplay();
@@ -156,6 +156,30 @@ void update() {
   shown = now;
 }
 
+// Tries until connected, showing why it failed. The ESP8266 only sees 2.4 GHz networks.
+void connectWifi() {
+  for (;;) {
+    message("WiFi: " WIFI_SSID, "Connecting...");
+    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    uint32_t start = millis();
+    wl_status_t st = WiFi.status();
+    while (st != WL_CONNECTED && st != WL_WRONG_PASSWORD && millis() - start < 20000) {
+      delay(250);
+      st = WiFi.status();
+    }
+    if (st == WL_CONNECTED) return;
+
+    if (st == WL_WRONG_PASSWORD) message("WiFi: wrong password", "check secrets.h");
+    else if (st == WL_NO_SSID_AVAIL) message("WiFi: network not", "found (2.4 GHz only)");
+    else message("WiFi: no connection", "status " + String(st) + ", retrying");
+    Serial.println("Networks this board can see:");
+    for (int i = 0, n = WiFi.scanNetworks(); i < n; i++)
+      Serial.printf("  %-32s ch %2d  %d dBm\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i));
+    WiFi.disconnect();
+    delay(5000);
+  }
+}
+
 void setup() {
   Serial.begin(115200);
   Wire.begin(OLED_SDA, OLED_SCL);
@@ -165,9 +189,10 @@ void setup() {
   // Certificates aren't checked (no CA store on the chip). Pictures are still safe: each one must hash to
   // what was paid on chain. A spoofed RPC could only pick which paid picture shows.
   tls.setInsecure();
+  WiFi.persistent(false);
   WiFi.mode(WIFI_STA);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
-  while (WiFi.status() != WL_CONNECTED) delay(250);
+  WiFi.setAutoReconnect(true);
+  connectWifi();
   message("Pixel Billboard", WiFi.localIP().toString());
 }
 
@@ -175,5 +200,9 @@ void loop() {
   static uint32_t last = 0;
   if (last && millis() - last < POLL_MS) return;
   last = millis();
+  if (WiFi.status() != WL_CONNECTED) {
+    connectWifi();
+    shown = Screen();  // the WiFi messages replaced the picture, so redraw it
+  }
   update();
 }

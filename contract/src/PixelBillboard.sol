@@ -7,8 +7,8 @@ import {Ownable} from "@openzeppelin/contracts/access/Ownable.sol";
 /// Pay USDC to put a 128x64 drawing on an OLED screen. Bids carry the drawing's sha256; the owner
 /// (backend) stores the drawing on Walrus and attaches its blob ID; screens verify the hash themselves.
 contract PixelBillboard is Ownable {
-    uint256 public constant BASE_BID = 100_000; // 0.10 USDC (6 decimals)
-    uint256 public constant STEP = 10_000; // 0.01 USDC
+    uint256 public constant BASE_BID = 2_000_000; // 2 USDC (6 decimals)
+    uint256 public constant STEP = 1_000_000; // 1 USDC
     uint256 public constant LOCK = 6 seconds;
     uint256 public constant HOLD = 10 minutes; // price resets to BASE_BID after this
 

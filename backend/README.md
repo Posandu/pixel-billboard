@@ -22,7 +22,9 @@ bun run smoke:walrus            # optional: store one test frame on Walrus and r
 bun run dev                     # http://localhost:3000
 ```
 
-The Sui wallet needs testnet SUI (faucet.sui.io) and WAL (swap at stake-wal.wal.app).
+The Sui wallet needs a little mainnet SUI and WAL (swap SUI for WAL in Slush). Each drawing costs about a cent
+kept for a year (`MORSE_EPOCHS=26`, 2-week epochs). Set `MORSE_NETWORK=testnet` plus the testnet relay and
+aggregator to use free testnet storage instead, when it is up.
 On start the backend checks `ARC_PRIVATE_KEY` really is the contract's owner and refuses to run otherwise.
 
 ## API
@@ -46,8 +48,9 @@ bun run e2e:local               # starts the real server and checks: upload, bid
 
 ## Notes
 
-- Walrus testnet refuses writes during an epoch change (`EpochChangeSync`), and occasionally the upload relay
-  times out. The backend retries a paid bid (backing off to once a minute) until it's stored, keeps its drawing,
-  and remembers it across restarts. It only gives up on a bid whose drawing never arrives within 2 hours.
-  `bun run scripts/wait-walrus.ts` waits for the epoch change to finish.
+- Walrus refuses writes during an epoch change (`EpochChangeSync`), and occasionally the upload relay
+  times out. Every upload attempt is paid for up front and can't be resumed, so the backend only waits for free
+  (for the drawing, for Walrus to leave `EpochChangeSync`, for the daily cap) and gives each bid at most 3 paid
+  uploads, counted across restarts. It gives up on a bid after that, or when its drawing never arrives within
+  2 hours. `MAX_STORES_PER_DAY` (default 50) caps all uploads per 24 h.
 - `data/` (git-ignored) holds pending drawings, the last bid seen, and sha256 → blob ID.

@@ -22,18 +22,19 @@ export const config = {
   ownerKey: need("ARC_PRIVATE_KEY") as Hex,
 
   storage,
+  maxStoresPerDay: Number(env.MAX_STORES_PER_DAY ?? 50),
   aggregatorUrl:
     storage === "local"
       ? `http://127.0.0.1:${port}/mock-walrus`
-      : (env.AGGREGATOR_URL ?? "https://aggregator.walrus-testnet.walrus.space").replace(/\/$/, ""),
+      : (env.AGGREGATOR_URL ?? "https://aggregator.mainnet.walrus.mirai.cloud").replace(/\/$/, ""),
   morse: {
-    network: (env.MORSE_NETWORK ?? "testnet") as "testnet" | "mainnet",
+    network: (env.MORSE_NETWORK ?? "mainnet") as "testnet" | "mainnet",
     privateKey: env.MORSE_PRIVATE_KEY ?? "",
     publication: env.MORSE_PUBLICATION ?? "",
     publisherCap: env.MORSE_PUBLISHER_CAP ?? "",
     collection: env.MORSE_COLLECTION ?? "drawings",
-    epochs: Number(env.MORSE_EPOCHS ?? 30),
-    uploadRelay: env.MORSE_UPLOAD_RELAY ?? "https://upload-relay.testnet.walrus.space",
+    epochs: Number(env.MORSE_EPOCHS ?? 26),
+    uploadRelay: env.MORSE_UPLOAD_RELAY ?? "https://upload-relay.mainnet.walrus.space",
   },
 };
 

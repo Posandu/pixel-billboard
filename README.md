@@ -20,8 +20,8 @@ How a bid flows:
 3. The backend sees the bid, stores the drawing on Walrus, reads it back, and calls `attachBlob(bidId, blobId)`.
 4. Screens and the site read `screen()`, fetch the blob, and draw it only if its sha256 matches what was paid.
 
-Bidding rules: the first bid is 0.10 USDC and each next one +0.01. Nobody can bid within 6 seconds of the
-last bid, and the price falls back to 0.10 after 10 minutes with no bids.
+Bidding rules: the first bid is 2 USDC and each next one +1. Nobody can bid within 6 seconds of the
+last bid, and the price falls back to 2 USDC after 10 minutes with no bids.
 
 ## 1. Install
 
@@ -67,16 +67,18 @@ Then draw, connect and bid. Things to know:
 - `web/.env.local` holds your Arc settings (step 3) and overrides the local ones. Rename it while testing
   locally.
 
-## 3. Arc testnet + Walrus
+## 3. Arc testnet + Walrus mainnet
 
 ### Wallets and keys
 
-You need two testnet wallets:
+You need two wallets:
 
-- **Arc (EVM).** It deploys and owns the contract, receives the bids, and pays gas. Get USDC (Arc's gas
+- **Arc testnet (EVM).** It deploys and owns the contract, receives the bids, and pays gas. Get USDC (Arc's gas
   token too) at [faucet.circle.com](https://faucet.circle.com).
-- **Sui.** It pays for Walrus storage through Morse. Get SUI at [faucet.sui.io](https://faucet.sui.io), and
-  swap some for WAL at [stake-wal.wal.app](https://stake-wal.wal.app).
+- **Sui mainnet.** It pays for Walrus storage through Morse, in real (but tiny) amounts: about a cent per
+  drawing kept for a year. A few dollars of SUI, with some swapped for WAL in Slush, lasts hundreds of drawings.
+  Walrus testnet works too (`MORSE_NETWORK=testnet` plus the testnet relay and aggregator), but its writes
+  go down for a day at a time.
 
 Keys live in exactly two places, and both stay out of git:
 
@@ -86,7 +88,7 @@ Keys live in exactly two places, and both stay out of git:
 | Arc key, for the backend (same wallet) | `backend/.env` → `ARC_PRIVATE_KEY` |
 | Sui key | `backend/.env` → `MORSE_PRIVATE_KEY` |
 
-Never put keys in `.env.example`, in `web/`, or in a commit. Use these wallets only for testnet.
+Never put keys in `.env.example`, in `web/`, or in a commit. Use a fresh Sui wallet holding only a few dollars.
 
 ### Deploy the contract
 
@@ -160,7 +162,7 @@ The sha256 a bidder pays for is the hash of exactly these bytes. More detail is 
 
 ## Gotchas
 
-- **Walrus testnet refuses writes during an epoch change**, which can take a day. Paid bids wait (across
+- **Walrus refuses writes during an epoch change**, which on testnet can take a day. Paid bids wait (across
   restarts too) and get stored once it's back; `bun run scripts/wait-walrus.ts` waits until writes work again.
 - **Run anvil with `--block-time 1`**, or its clock stops between transactions and the 6-second lock never
   ends. `local-chain.sh` already does this.

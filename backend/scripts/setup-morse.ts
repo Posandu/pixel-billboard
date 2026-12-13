@@ -4,7 +4,7 @@ import { SuiGrpcClient } from "@mysten/sui/grpc";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 
 const { MORSE_PRIVATE_KEY, MORSE_PUBLICATION, MORSE_COLLECTION = "drawings" } = process.env;
-const network = (process.env.MORSE_NETWORK ?? "testnet") as "testnet" | "mainnet";
+const network = (process.env.MORSE_NETWORK ?? "mainnet") as "testnet" | "mainnet";
 if (!MORSE_PRIVATE_KEY) throw new Error("Set MORSE_PRIVATE_KEY in backend/.env first.");
 if (MORSE_PUBLICATION) {
   console.log(`MORSE_PUBLICATION is already set (${MORSE_PUBLICATION}).`);

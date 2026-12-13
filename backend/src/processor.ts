@@ -6,21 +6,24 @@ import type { DrawingStore } from "./drawings";
 import { isFrameWithHash } from "./frame";
 import type { Storage } from "./storage";
 
-// A paid bid is retried until stored (Walrus testnet can refuse writes for a day); only a drawing that never
-// arrives is given up on.
+// Every Walrus upload attempt is paid for up front, even when it then fails, and can't be resumed. So waiting is
+// free (for the drawing, for Walrus to accept writes, for the daily cap), but a bid only gets a few paid tries.
 const DRAWING_WAIT_MS = 2 * 3600_000;
+const MAX_UPLOADS_PER_BID = 3;
 const MAX_BACKOFF_MS = 60_000;
+const DAY_MS = 24 * 3600_000;
 
 type Pending = { since: number; sha?: string; failures: number; nextTry: number; busy: boolean; waitingLogged: boolean };
 export type ScreenMessage = { type: "bid"; bidId: number; stage: "paid" } | { type: "bid"; bidId: number; stage: "stored"; blobId: string };
 
 const log = (msg: string) => console.log(`[processor] ${msg}`);
+class GiveUp extends Error {}
 const newPending = (): Pending => ({ since: Date.now(), failures: 0, nextTry: 0, busy: false, waitingLogged: false });
 
 function createState(dataDir: string) {
   mkdirSync(dataDir, { recursive: true });
   const file = Bun.file(join(dataDir, "state.json"));
-  const data = { lastSeen: 0, open: [] as number[], blobBySha: {} as Record<string, string> };
+  const data = { lastSeen: 0, open: [] as number[], blobBySha: {} as Record<string, string>, storedAt: [] as number[], uploads: {} as Record<number, number> };
   return {
     data,
     load: async () => (await file.exists()) && Object.assign(data, await file.json()),
@@ -65,10 +68,24 @@ export function createProcessor(deps: {
       p.waitingLogged = true;
       return null;
     }
-    log(`bid #${id}: storing on Walrus (${storage.name})…`);
+    const tries = state.data.uploads[id] ?? 0;
+    if (tries >= MAX_UPLOADS_PER_BID) throw new GiveUp(`${tries} paid uploads failed`);
+    // Walrus mainnet costs real WAL/SUI per upload while bids are free testnet USDC, so cap the spend.
+    state.data.storedAt = state.data.storedAt.filter((t) => t > Date.now() - DAY_MS);
+    if (state.data.storedAt.length >= cfg.maxStoresPerDay) {
+      throw new Error(`daily cap of ${cfg.maxStoresPerDay} Walrus uploads reached, waiting`);
+    }
+    const reason = await storage.notReady?.();
+    if (reason) throw new Error(`${reason}, waiting`);
+
+    // Count the attempt before paying, so a crash mid-upload can't lead to unlimited retries.
+    state.data.uploads[id] = tries + 1;
+    state.data.storedAt.push(Date.now());
+    await state.save();
+    log(`bid #${id}: storing on Walrus (${storage.name}), paid try ${tries + 1} of ${MAX_UPLOADS_PER_BID}…`);
     const blobId = await storage.store(bytes, `bid-${id}`);
     const ok = await readsBackCorrectly(blobId, sha);
-    if (ok === false) throw new Error(`blob ${blobId} read back with the wrong hash; not attaching`);
+    if (ok === false) throw new GiveUp(`blob ${blobId} read back with the wrong hash`);
     log(`bid #${id}: stored as ${blobId}${ok ? ", read back and verified" : ", aggregator doesn't serve it yet"}`);
     state.data.blobBySha[sha] = blobId;
     await state.save();
@@ -90,6 +107,7 @@ export function createProcessor(deps: {
 
   async function close(id: number) {
     pending.delete(id);
+    delete state.data.uploads[id];
     state.data.open = [...pending.keys()];
     await state.save();
   }
@@ -106,6 +124,10 @@ export function createProcessor(deps: {
         }
       })
       .catch((e) => {
+        if (e instanceof GiveUp) {
+          log(`bid #${id}: giving up, ${e.message}; not paying for another try`);
+          return close(id);
+        }
         p.failures++;
         const wait = Math.min(MAX_BACKOFF_MS, 2000 * 2 ** p.failures);
         p.nextTry = Date.now() + wait;

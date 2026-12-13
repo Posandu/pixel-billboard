@@ -11,7 +11,7 @@ export const config = {
   contract: (env.VITE_CONTRACT ?? "0x0165878A594ca255338adfa4d48449f69242Eb8F") as Address,
   usdc: (env.VITE_USDC ?? "0x5FbDB2315678afecb367f032d93F642f64180aa3") as Address,
   fromBlock: BigInt(env.VITE_FROM_BLOCK ?? 0),
-  aggregator: (env.VITE_AGGREGATOR ?? "https://aggregator.walrus-testnet.walrus.space").replace(/\/$/, ""),
+  aggregator: (env.VITE_AGGREGATOR ?? "https://aggregator.mainnet.walrus.mirai.cloud").replace(/\/$/, ""),
   backend: (env.VITE_BACKEND_URL ?? "").replace(/\/$/, ""),
 };
 

@@ -9,6 +9,7 @@ import {
   toPublisherCapId,
 } from "@arcadiasystems/morse-sdk";
 import { SuiGrpcClient } from "@mysten/sui/grpc";
+import { WalrusClient } from "@mysten/walrus";
 import { Ed25519Keypair } from "@mysten/sui/keypairs/ed25519";
 import type { Config } from "./config";
 import { sha256Hex } from "./frame";
@@ -16,6 +17,8 @@ import { sha256Hex } from "./frame";
 export type Storage = {
   name: "morse" | "local";
   store(bytes: Uint8Array, entryName: string): Promise<string>;
+  /** Why an upload would fail right now (checked for free before paying), or null if it can go ahead. */
+  notReady?(): Promise<string | null>;
   serve?(blobId: string): Promise<Uint8Array | null>;
 };
 
@@ -39,9 +42,18 @@ function createMorseStorage(m: Config["morse"]): Storage {
     } as never,
     keypair,
   );
+  const walrusReader = new WalrusClient({ network: m.network, suiClient: client as never });
 
   return {
     name: "morse",
+    async notReady() {
+      try {
+        const { epoch_state } = (await walrusReader.stakingState()) as { epoch_state: { $kind: string } };
+        return epoch_state.$kind === "EpochChangeSync" ? "Walrus is changing epochs and refuses writes" : null;
+      } catch (e) {
+        return `couldn't check Walrus (${(e as Error).message})`;
+      }
+    },
     async store(bytes, entryName) {
       const { blobId } = await addEntryFromBytes(adapter, config, {
         walrus,

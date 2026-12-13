@@ -2,8 +2,8 @@
 
 // Arc testnet deployment (contract/script/Deploy.s.sol).
 #define RPC_URL "https://rpc.testnet.arc.io"
-#define CONTRACT "0x7AE2ae7A24E1B52A0289773E3cE45d1da36fDB4c"
-#define AGGREGATOR "https://aggregator.walrus-testnet.walrus.space"
+#define CONTRACT "0x21A1Ea61Ec1D4cF709ef4234dD075BAb72ACd3fC"
+#define AGGREGATOR "https://aggregator.mainnet.walrus.mirai.cloud"
 #define SITE_TEXT "Bid to take this screen"
 
 #define POLL_MS 5000

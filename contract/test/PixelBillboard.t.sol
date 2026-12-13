@@ -33,8 +33,8 @@ contract PixelBillboardTest is Test {
     }
 
     function test_BidPaysOwner() public {
-        _bid(alice, 0.1e6, A);
-        assertEq(usdc.balanceOf(address(this)), 0.1e6);
+        _bid(alice, 2e6, A);
+        assertEq(usdc.balanceOf(address(this)), 2e6);
         (uint256 id, bytes32 h, string memory blob) = board.screen();
         assertEq(id, 1);
         assertEq(h, A);
@@ -42,33 +42,33 @@ contract PixelBillboardTest is Test {
     }
 
     function test_MinimumAndStep() public {
-        vm.expectRevert(abi.encodeWithSelector(PixelBillboard.BidTooLow.selector, 0.1e6));
-        _bid(alice, 0.09e6, A);
-        _bid(alice, 0.5e6, A);
+        vm.expectRevert(abi.encodeWithSelector(PixelBillboard.BidTooLow.selector, 2e6));
+        _bid(alice, 1.99e6, A);
+        _bid(alice, 5e6, A);
         vm.warp(vm.getBlockTimestamp() + 6);
-        vm.expectRevert(abi.encodeWithSelector(PixelBillboard.BidTooLow.selector, 0.51e6));
-        _bid(bob, 0.5e6, B);
-        _bid(bob, 0.51e6, B);
+        vm.expectRevert(abi.encodeWithSelector(PixelBillboard.BidTooLow.selector, 6e6));
+        _bid(bob, 5.99e6, B);
+        _bid(bob, 6e6, B);
     }
 
     function test_SixSecondLock() public {
-        _bid(alice, 0.1e6, A);
+        _bid(alice, 2e6, A);
         uint256 until = vm.getBlockTimestamp() + 6;
         vm.warp(until - 1);
         vm.expectRevert(abi.encodeWithSelector(PixelBillboard.Locked.selector, until));
-        _bid(bob, 5e6, B);
+        _bid(bob, 10e6, B);
         vm.warp(until);
-        _bid(bob, 0.11e6, B);
+        _bid(bob, 3e6, B);
     }
 
     function test_PriceResetsAfterTenMinutes() public {
         _bid(alice, 5e6, A);
         vm.warp(vm.getBlockTimestamp() + 10 minutes);
-        assertEq(board.minBid(), 0.1e6);
+        assertEq(board.minBid(), 2e6);
     }
 
     function test_AttachBlob() public {
-        _bid(alice, 0.1e6, A);
+        _bid(alice, 2e6, A);
         board.attachBlob(1, "blob-1");
         (,, string memory blob) = board.screen();
         assertEq(blob, "blob-1");
@@ -80,7 +80,7 @@ contract PixelBillboardTest is Test {
     }
 
     function test_OnlyOwnerAttaches() public {
-        _bid(alice, 0.1e6, A);
+        _bid(alice, 2e6, A);
         vm.prank(alice);
         vm.expectRevert(abi.encodeWithSelector(Ownable.OwnableUnauthorizedAccount.selector, alice));
         board.attachBlob(1, "fake");
