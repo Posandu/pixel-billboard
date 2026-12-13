@@ -1,3 +1,10 @@
+/* Self-hosted and preloaded from index.html. The pixel face blocks briefly instead of flashing a fallback
+   (a monospace stand-in looks nothing like it); Inter swaps, and metrics-matched fallbacks keep the swap still. */
+@font-face { font-family: "Silkscreen"; font-weight: 400; font-display: block; src: url("/fonts/silkscreen-400.woff2") format("woff2"); }
+@font-face { font-family: "Silkscreen"; font-weight: 700; font-display: block; src: url("/fonts/silkscreen-700.woff2") format("woff2"); }
+@font-face { font-family: "Inter Variable"; font-weight: 100 900; font-display: swap; src: url("/fonts/inter-var.woff2") format("woff2-variations"); }
+@font-face { font-family: "Inter Fallback"; src: local("Arial"); ascent-override: 90.44%; descent-override: 22.52%; line-gap-override: 0%; size-adjust: 107.12%; }
+
 /* Street signage for a tiny screen: poster-paper cream, ink, one signal orange. Headlines are set in a pixel
    face so they read like they came off the 128×64 display; the page sits on a faint pixel grid; the ticker is
    an amber dot-matrix board. The OLED keeps its own colours: black glass, ice-blue pixels. */
@@ -23,7 +30,7 @@
   --pixel: "Silkscreen", ui-monospace, monospace;
   --mono: ui-monospace, "SF Mono", "JetBrains Mono", Menlo, Consolas, monospace;
   color-scheme: light;
-  font-family: "Inter Variable", Inter, system-ui, sans-serif;
+  font-family: "Inter Variable", "Inter Fallback", system-ui, sans-serif;
   font-feature-settings: "cv11", "ss01"; /* single-storey a, open digits */
   font-size: 16px;
   line-height: 1.5;
@@ -113,7 +120,7 @@ nav a[aria-current="page"]::after { content: ""; position: absolute; left: 0; ri
 }
 /* ---- the photo of the real board ---- */
 .polaroid { margin: 0; padding: 8px 8px 0; background: #fffdf8; border: 2px solid var(--ink); border-radius: 4px; box-shadow: 6px 6px 0 var(--ink); }
-.polaroid img { display: block; width: 100%; height: auto; border-radius: 2px; }
+.polaroid img { display: block; width: 100%; height: auto; border-radius: 2px; background: #4a3426; } /* wood-dark while it loads */
 .polaroid figcaption { font-family: var(--pixel); font-size: 0.75rem; text-align: center; padding: 8px 0 12px; }
 /* a strip of tape holding it on */
 .polaroid::before { content: ""; position: absolute; top: -12px; left: 50%; width: 72px; height: 24px; translate: -50% 0; rotate: -4deg;
