@@ -4,3 +4,4 @@ include/secrets.h
 # Local screen-test sketches (pio run -e oledtest / -e hellotest)
 oledtest/
 hellotest/
+badapple/
