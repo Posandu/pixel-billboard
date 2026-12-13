@@ -25,15 +25,73 @@ struct Screen {
 };
 Screen shown;  // what's on the display now
 
-void message(const String& top, const String& bottom = "") {
+// Only columns 0..OLED_COLS-1 of the panel light up. The screen shows just the latest drawing, or a symbol for
+// the states before it; the details go to the serial log.
+constexpr int CX = OLED_COLS / 2, CY = H / 2;
+enum class Icon { Wifi, WifiFailed, Connected, Empty, Storing, Tampered };
+
+void drawCross(int x, int y, int r) {
+  for (int t = -1; t <= 1; t++) {
+    oled.drawLine(x - r + t, y - r, x + r + t, y + r, SSD1306_WHITE);
+    oled.drawLine(x - r + t, y + r, x + r + t, y - r, SSD1306_WHITE);
+  }
+}
+
+void show(Icon icon, const String& log) {
   oled.clearDisplay();
-  oled.setTextColor(SSD1306_WHITE);
-  oled.setCursor(0, 20);
-  oled.println(top);
-  oled.setCursor(0, 40);
-  oled.println(bottom);
+  constexpr uint16_t C = SSD1306_WHITE;
+  switch (icon) {
+    case Icon::Wifi:
+    case Icon::WifiFailed:
+      for (int r = 8; r <= 24; r += 8) {
+        oled.drawCircleHelper(CX, CY + 12, r, 1 | 2, C);  // upper-left and upper-right quarter arcs
+        oled.drawCircleHelper(CX, CY + 12, r - 1, 1 | 2, C);
+      }
+      oled.fillCircle(CX, CY + 12, 2, C);
+      if (icon == Icon::WifiFailed) drawCross(CX + 20, CY + 12, 6);
+      break;
+    case Icon::Connected:
+      for (int t = 0; t < 3; t++) {
+        oled.drawLine(CX - 14, CY + t, CX - 4, CY + 10 + t, C);
+        oled.drawLine(CX - 4, CY + 10 + t, CX + 16, CY - 12 + t, C);
+      }
+      break;
+    case Icon::Empty:  // a blank canvas waiting for a bid
+      oled.drawRect(CX - 26, CY - 14, 52, 28, C);
+      oled.fillRect(CX - 1, CY - 7, 3, 15, C);
+      oled.fillRect(CX - 7, CY - 1, 15, 3, C);
+      break;
+    case Icon::Storing:  // hourglass
+      oled.drawFastHLine(CX - 11, CY - 16, 23, C);
+      oled.drawFastHLine(CX - 11, CY + 16, 23, C);
+      oled.drawTriangle(CX - 9, CY - 14, CX + 9, CY - 14, CX, CY, C);
+      oled.fillTriangle(CX - 9, CY + 14, CX + 9, CY + 14, CX, CY, C);
+      break;
+    case Icon::Tampered:  // warning triangle with "!"
+      oled.drawTriangle(CX, CY - 20, CX - 22, CY + 18, CX + 22, CY + 18, C);
+      oled.drawTriangle(CX, CY - 18, CX - 20, CY + 17, CX + 20, CY + 17, C);
+      oled.fillRect(CX - 1, CY - 8, 3, 14, C);
+      oled.fillRect(CX - 1, CY + 10, 3, 3, C);
+      break;
+  }
   oled.display();
-  Serial.println(top + " " + bottom);
+  Serial.println(log);
+}
+
+// Draws the verified 128x64 frame shrunk to the working columns, keeping its shape and centred. A shrunk pixel
+// is lit if any pixel it covers is lit, so 1-pixel lines survive.
+void drawFrame() {
+  oled.clearDisplay();
+  constexpr int SW = OLED_COLS, SH = OLED_COLS == W ? H : (H * OLED_COLS + W - 1) / W, TOP = (H - SH) / 2;
+  auto lit = [](int x, int y) { return frame[(y * W + x) >> 3] & (0x80 >> ((y * W + x) & 7)); };
+  for (int ty = 0; ty < SH; ty++)
+    for (int tx = 0; tx < SW; tx++) {
+      bool on = false;
+      for (int y = ty * H / SH; !on && y < (ty + 1) * H / SH; y++)
+        for (int x = tx * W / SW; !on && x < (tx + 1) * W / SW; x++) on = lit(x, y);
+      if (on) oled.drawPixel(tx, TOP + ty, SSD1306_WHITE);
+    }
+  oled.display();
 }
 
 int nibble(char c) {
@@ -100,6 +158,12 @@ struct FrameWriter : Stream {
     n++;
     return 1;
   }
+  size_t write(const uint8_t* buf, size_t len) override {
+    for (size_t i = 0; i < len; i++) write(buf[i]);
+    return len;
+  }
+  // HTTPClient only copies into a stream that reports room; keep accepting so oversized blobs get counted.
+  int availableForWrite() override { return 256; }
   int available() override { return 0; }
   int read() override { return -1; }
   int peek() override { return -1; }
@@ -119,7 +183,10 @@ Fetch fetchVerified(const Screen& s) {
     Serial.printf("aggregator: HTTP %d\n", code);
     return Fetch::Failed;
   }
-  if (out.n != FRAME_BYTES) return Fetch::Tampered;
+  if (out.n != FRAME_BYTES) {
+    Serial.printf("blob is %u bytes, expected %d\n", out.n, FRAME_BYTES);
+    return out.n == 0 ? Fetch::Failed : Fetch::Tampered;  // 0 bytes is a network problem, not a fake picture
+  }
 
   uint8_t hash[32];
   br_sha256_context ctx;
@@ -135,19 +202,17 @@ void update() {
   if (now.bidId == shown.bidId && now.blobId == shown.blobId) return;
 
   if (now.bidId == 0) {
-    message(SITE_TEXT);
+    show(Icon::Empty, "no bids yet");
   } else if (now.blobId.isEmpty()) {
-    message("Bid #" + String(now.bidId) + " paid", "Storing on Walrus...");
+    show(Icon::Storing, "bid #" + String(now.bidId) + ": paid, storing on Walrus");
   } else {
     switch (fetchVerified(now)) {
       case Fetch::Ok:
-        oled.clearDisplay();
-        oled.drawBitmap(0, 0, frame, W, H, SSD1306_WHITE);
-        oled.display();
+        drawFrame();
         Serial.printf("bid #%u: drawn (%s)\n", now.bidId, now.blobId.c_str());
         break;
       case Fetch::Tampered:
-        message("TAMPERED", "Bid #" + String(now.bidId) + " hash mismatch");
+        show(Icon::Tampered, "bid #" + String(now.bidId) + ": TAMPERED, hash mismatch");
         break;
       case Fetch::Failed:
         return;  // retry next poll
@@ -159,7 +224,7 @@ void update() {
 // Tries until connected, showing why it failed. The ESP8266 only sees 2.4 GHz networks.
 void connectWifi() {
   for (;;) {
-    message("WiFi: " WIFI_SSID, "Connecting...");
+    show(Icon::Wifi, "WiFi: connecting to " WIFI_SSID);
     WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
     uint32_t start = millis();
     wl_status_t st = WiFi.status();
@@ -169,9 +234,9 @@ void connectWifi() {
     }
     if (st == WL_CONNECTED) return;
 
-    if (st == WL_WRONG_PASSWORD) message("WiFi: wrong password", "check secrets.h");
-    else if (st == WL_NO_SSID_AVAIL) message("WiFi: network not", "found (2.4 GHz only)");
-    else message("WiFi: no connection", "status " + String(st) + ", retrying");
+    if (st == WL_WRONG_PASSWORD) show(Icon::WifiFailed, "WiFi: wrong password, check secrets.h");
+    else if (st == WL_NO_SSID_AVAIL) show(Icon::WifiFailed, "WiFi: network not found (2.4 GHz only)");
+    else show(Icon::WifiFailed, "WiFi: no connection, status " + String(st));
     Serial.println("Networks this board can see:");
     for (int i = 0, n = WiFi.scanNetworks(); i < n; i++)
       Serial.printf("  %-32s ch %2d  %d dBm\n", WiFi.SSID(i).c_str(), WiFi.channel(i), WiFi.RSSI(i));
@@ -183,8 +248,14 @@ void connectWifi() {
 void setup() {
   Serial.begin(115200);
   Wire.begin(OLED_SDA, OLED_SCL);
+  // The display library doesn't notice a missing screen, so list what actually answers on the I2C pins.
+  int found = 0;
+  for (uint8_t addr = 1; addr < 127; addr++) {
+    Wire.beginTransmission(addr);
+    if (Wire.endTransmission() == 0) Serial.printf("\nI2C device at 0x%02X", addr), found++;
+  }
+  Serial.printf("\nI2C scan: %d device(s) on SDA=GPIO%d SCL=GPIO%d\n", found, OLED_SDA, OLED_SCL);
   if (!oled.begin(SSD1306_SWITCHCAPVCC, OLED_ADDRESS)) Serial.println("OLED not found; check wiring and address");
-  message("Pixel Billboard", "Connecting to WiFi...");
 
   // Certificates aren't checked (no CA store on the chip). Pictures are still safe: each one must hash to
   // what was paid on chain. A spoofed RPC could only pick which paid picture shows.
@@ -193,7 +264,9 @@ void setup() {
   WiFi.mode(WIFI_STA);
   WiFi.setAutoReconnect(true);
   connectWifi();
-  message("Pixel Billboard", WiFi.localIP().toString());
+
+  show(Icon::Connected, "connected: " + WiFi.localIP().toString());
+  delay(1500);
 }
 
 void loop() {
