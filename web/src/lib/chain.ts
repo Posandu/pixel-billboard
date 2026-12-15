@@ -7,7 +7,8 @@ import { parseAbi } from "viem";
 // Reads issued together are folded into one Multicall3 eth_call where the chain has it.
 export const publicClient = createPublicClient({
   chain,
-  batch: { multicall: !!chain.contracts?.multicall3 },
+  // batchSize is in calldata bytes: big enough that a whole history (bids(1..N)) fits in one eth_call.
+  batch: { multicall: chain.contracts?.multicall3 ? { batchSize: 32_768 } : false },
   transport: http(undefined, { retryCount: 6, retryDelay: 500 }),
 });
 const multicall3 = chain.contracts?.multicall3?.address;
@@ -21,10 +22,9 @@ export type BidInfo = {
   amount: bigint;
   sha256Hash: Hex;
   blobId: string;
-  /** Only known when read from events (history). */
-  bidTx?: Hex;
-  attachTx?: Hex;
 };
+
+export type Receipts = { bidTx: Hex | null; attachTx: Hex | null };
 
 export type Board = {
   bidCount: number;
@@ -63,36 +63,74 @@ export async function readBoard(): Promise<Board> {
   return { bidCount, minBid, lockedUntil: Number(lockedUntil), chainNow: Number(now), top: topCache };
 }
 
-const LOG_CHUNK = 10_000n;
-
-/** Every bid, newest first, rebuilt from the contract's events. */
+/** Every bid, newest first, read from contract state: bidCount, then bids(1..N) folded into one multicall. */
 export async function readHistory(): Promise<BidInfo[]> {
+  const count = Number(await publicClient.readContract({ ...board, functionName: "bidCount" }));
+  const ids = Array.from({ length: count }, (_, i) => count - i);
+  return Promise.all(ids.map(getBid));
+}
+
+// Transaction hashes only live in event logs. eth_getLogs is limited to 10k blocks a call and heavily
+// rate-limited on Arc's public RPC, so receipts are looked up per bid, on demand, near the bid's block.
+const LOG_CHUNK = 10_000n;
+const LOG_GAP_MS = 1_500;
+const ATTACH_CHUNKS = 3; // how far past the bid to look for its BlobAttached event
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const blockTimes = new Map<bigint, Promise<number>>();
+const timeOf = (blockNumber: bigint) => {
+  if (!blockTimes.has(blockNumber)) {
+    blockTimes.set(blockNumber, publicClient.getBlock({ blockNumber }).then((b) => Number(b.timestamp)));
+  }
+  return blockTimes.get(blockNumber)!;
+};
+
+/** First block with timestamp >= ts: interpolation search, with a bisection step every other round so a
+ *  bad estimate can't make it crawl. */
+async function blockAt(ts: number, latest: bigint): Promise<bigint> {
+  let lo = config.fromBlock;
+  let hi = latest;
+  if ((await timeOf(lo)) >= ts) return lo;
+  if ((await timeOf(hi)) < ts) return hi;
+  for (let round = 0; hi - lo > 1n; round++) {
+    const [tlo, thi] = [await timeOf(lo), await timeOf(hi)];
+    let mid = round % 2 || thi === tlo ? (lo + hi) / 2n : lo + (BigInt(ts - tlo) * (hi - lo)) / BigInt(thi - tlo);
+    if (mid <= lo) mid = lo + 1n;
+    if (mid >= hi) mid = hi - 1n;
+    if ((await timeOf(mid)) < ts) lo = mid;
+    else hi = mid;
+  }
+  return hi;
+}
+
+const receiptCache = new Map<number, Promise<Receipts>>();
+
+/** The Bid and BlobAttached transactions for one bid. */
+export function readReceipts(bid: BidInfo): Promise<Receipts> {
+  if (!receiptCache.has(bid.id)) {
+    const p = findReceipts(bid);
+    receiptCache.set(bid.id, p);
+    p.catch(() => receiptCache.delete(bid.id)); // let a failed lookup be retried
+  }
+  return receiptCache.get(bid.id)!;
+}
+
+async function findReceipts(bid: BidInfo): Promise<Receipts> {
   const latest = await publicClient.getBlockNumber();
-  const bids = new Map<number, BidInfo>();
-  const blobs = new Map<number, { blobId: string; tx: Hex }>();
-  const blockTimes = new Map<bigint, Promise<number>>();
-  const timeOf = (blockNumber: bigint) => {
-    if (!blockTimes.has(blockNumber)) {
-      blockTimes.set(blockNumber, publicClient.getBlock({ blockNumber }).then((b) => Number(b.timestamp)));
-    }
-    return blockTimes.get(blockNumber)!;
-  };
+  const start = await blockAt(bid.at, latest);
+  const args = { bidId: BigInt(bid.id) };
+  const end = (from: bigint) => (from + LOG_CHUNK - 1n < latest ? from + LOG_CHUNK - 1n : latest);
 
-  for (let fromBlock = config.fromBlock; fromBlock <= latest; fromBlock += LOG_CHUNK) {
-    const toBlock = fromBlock + LOG_CHUNK - 1n < latest ? fromBlock + LOG_CHUNK - 1n : latest;
-    // one request at a time: the public RPC rate-limits bursts
-    const bidLogs = await publicClient.getContractEvents({ ...board, eventName: "Bid", fromBlock, toBlock });
-    const blobLogs = await publicClient.getContractEvents({ ...board, eventName: "BlobAttached", fromBlock, toBlock });
-    for (const { args, blockNumber, transactionHash } of bidLogs) {
-      const id = Number(args.bidId);
-      bids.set(id, { id, bidder: args.bidder!, amount: args.amount!, sha256Hash: args.sha256Hash!, at: await timeOf(blockNumber), blobId: "", bidTx: transactionHash });
-    }
-    for (const { args, transactionHash } of blobLogs) blobs.set(Number(args.bidId), { blobId: args.blobId!, tx: transactionHash });
-  }
+  // the bid's block is the first with timestamp == at (several blocks can share a second)
+  const bidLogs = await publicClient.getContractEvents({ ...board, eventName: "Bid", args, fromBlock: start, toBlock: end(start) });
+  const bidTx = bidLogs[0]?.transactionHash ?? null;
+  if (!bid.blobId) return { bidTx, attachTx: null };
 
-  for (const [id, { blobId, tx }] of blobs) {
-    const bid = bids.get(id);
-    if (bid) Object.assign(bid, { blobId, attachTx: tx });
+  let attachTx: Hex | null = null;
+  for (let i = 0n, from = bidLogs[0]?.blockNumber ?? start; i < ATTACH_CHUNKS && from <= latest && !attachTx; i++, from += LOG_CHUNK) {
+    await sleep(LOG_GAP_MS);
+    const logs = await publicClient.getContractEvents({ ...board, eventName: "BlobAttached", args, fromBlock: from, toBlock: end(from) });
+    attachTx = logs[0]?.transactionHash ?? null;
   }
-  return [...bids.values()].sort((a, b) => b.id - a.id);
+  return { bidTx, attachTx };
 }
